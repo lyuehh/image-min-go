@@ -104,6 +104,28 @@ func TestNativeViewRemovesAndClearsItems(t *testing.T) {
 	}
 }
 
+// TestNativeViewFileRowLayout 检查元素的实际位置，防止列表内容再次竖排。
+func TestNativeViewFileRowLayout(t *testing.T) {
+	a := newImageApp()
+	a.merge([]ImageInfo{{Path: "/pictures/photo.jpg", Name: "photo.jpg", Size: 2048}})
+	tester := ui.NewTester(a.view, 600, 460)
+	t.Cleanup(tester.Close)
+	tester.SetLocale(langEnglish)
+
+	// 文件名和目录上下排列，其余内容从左到右排在同一行。
+	var previous ui.Rect
+	for i, label := range []string{"/pictures", "2 KB", "Waiting", "Remove"} {
+		box, ok := tester.Find(label)
+		if !ok {
+			t.Fatalf("file row element %q missing: %q", label, tester.Texts())
+		}
+		if i > 0 && (box.X < previous.X+previous.W || box.Y >= previous.Y+previous.H || previous.Y >= box.Y+box.H) {
+			t.Fatalf("%q is not to the right of the previous element on the same row: %v vs %v", label, box, previous)
+		}
+		previous = box
+	}
+}
+
 // TestNativeViewShowsCompressionSummary 验证业务结果正确映射为界面文字。
 func TestNativeViewShowsCompressionSummary(t *testing.T) {
 	a := newImageApp()

@@ -84,12 +84,15 @@ func (a *imageApp) titleBar() {
 	ui.Row().Style(s.NoShrink(true), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border),
 		s.Dynamic(func() s.Attr {
 			insets := bar.Get()
-			return s.Of(s.Height(max(insets.Height, 56)), s.Padding(0, max(insets.Right, 16), 0, max(insets.Left, 16)))
+			// 两侧都预留较宽的一侧所需的空间，让标题保持居中。
+			padding := max(insets.Left, insets.Right, 16)
+			return s.Of(s.Height(max(insets.Height, 56)), s.PaddingX(padding))
 		}),
 	).DragWindow().Children(func() {
 		ui.Spacer()
 		ui.Row().Style(s.Gap(8)).Children(func() {
-			ui.Icon(appIcon).Style(s.Width(24), s.Height(24), s.TextColor(s.Palette.Accent))
+			// SVG 图片会保留图标中的白色线条，Icon 会将所有形状染成同一种颜色。
+			ui.Image(appIcon).Style(s.Width(24), s.Height(24), s.TextColor(s.Palette.Accent))
 			ui.Text("Image Min").Style(s.FontSize(15), s.FontWeight(650))
 		})
 		ui.Spacer()
@@ -153,6 +156,7 @@ func (a *imageApp) fileList() {
 			ui.Text(func() string { return loc.In(c.Locale()).EmptyHint() }).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		})
 	}, func() {
+		// MyGo 的列表行默认纵向布局，显式让图标、文件信息和操作横排。
 		ui.List(a.items, func(item *imageItem) string { return item.Path }, func(item *imageItem, row ui.ListRow) {
 			row.Element().Children(func() {
 				ui.Box().Style(s.Width(34), s.Height(34), s.NoShrink(true), s.Radius(9), s.Align(s.Center), s.Justify(s.Center),
@@ -179,7 +183,7 @@ func (a *imageApp) fileList() {
 					})
 				})
 			})
-		}).RowStyle(s.Of(s.MinHeight(64), s.Padding(9, 13), s.Gap(11))).
+		}).RowStyle(s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.MinHeight(64), s.Padding(9, 13), s.Gap(11))).
 			RowLabel(func(item *imageItem) string { return item.Name }).Style(s.Grow(1), s.MinHeight(0))
 	})
 }
