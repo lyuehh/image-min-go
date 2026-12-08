@@ -63,6 +63,7 @@ func enqueueFiles(paths []string) {
 	if !applicationReady.Load() {
 		return
 	}
+	// 在主线程打开窗口并读取 mainWindow，再把文件扫描排入窗口的更新队列。
 	mygo.RunOnMain(func() {
 		openWindow()
 		mainWindow.Update(func() { state.addPaths(takePending()) })

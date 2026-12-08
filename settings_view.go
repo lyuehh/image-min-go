@@ -2,12 +2,15 @@ package main
 
 import (
 	"fmt"
+
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	loc "github.com/lyuehh/image-min-go/locales"
 )
 
+// openSettings 更新弹窗信号。settingsDialog 里的 Dialog 订阅这个信号，
+// 值变成 true 后创建弹窗内容。
 func (a *imageApp) openSettings() {
 	a.settingsOpen.Set(true)
 }
@@ -17,6 +20,8 @@ func (a *imageApp) persistSettings() {
 	_ = saveSettings(a.settings)
 }
 
+// settingsDialog 把持久化偏好连接到界面控件。每次打开时，用当前设置
+// 初始化控件信号；用户操作先修改信号，OnChange 再把新值写回设置并保存。
 func (a *imageApp) settingsDialog() {
 	c := ui.Current()
 	ui.Dialog(a.settingsOpen, func(ui.Element) {
@@ -31,6 +36,8 @@ func (a *imageApp) settingsDialog() {
 			ui.Column().Style(s.Gap(7)).Children(func() {
 				ui.Text(func() string { return loc.In(c.Locale()).Language() }).
 					Style(s.FontSize(12), s.FontWeight(600), s.TextColor(s.Palette.TextMuted))
+				// c.Locale 是方法值，传入时还未调用。DynamicOn 观察它的返回值，
+				// 语言变化后重新生成分段按钮的文案和选中位置。
 				ui.DynamicOn(c.Locale, func(locale string) {
 					l := loc.In(locale)
 					lang := ui.NewSignal(languageIndex(locale))
@@ -50,12 +57,15 @@ func (a *imageApp) settingsDialog() {
 							a.persistSettings()
 						})
 				})
+				// Show 按开关信号选择要挂载的内容。quality 声明在外层，
+				// 因此关闭再开启有损压缩时，滑块仍使用刚才的数值。
 				ui.Show(lossy, func() {
 					ui.Text(func() string { return loc.In(c.Locale()).AllowLossyHint() }).
 						Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 					ui.Row().Style(s.Gap(10)).Children(func() {
 						lossyQuality := func() string { return loc.In(c.Locale()).LossyQuality() }
 						ui.Text(lossyQuality).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Grow(1))
+						// 滑块使用 float64，但步长是 1，保存时转回设置使用的 int。
 						ui.StepSlider(quality, minLossyQuality, maxLossyQuality, 1).
 							Style(s.Width(150)).Label(lossyQuality).OnChange(func() {
 							a.settings.LossyQuality = int(quality.Get())
@@ -81,6 +91,7 @@ func (a *imageApp) settingsDialog() {
 							a.persistSettings()
 						})
 				})
+				// 目标格式信号也保存在外层，隐藏选择器不会清除用户选中的格式。
 				ui.Show(convert, func() {
 					ui.Text(func() string { return loc.In(c.Locale()).ConvertFormatHint() }).
 						Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
