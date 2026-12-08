@@ -300,7 +300,7 @@ ui.Button("清空").
 2. 根据扩展名选择解码器：PNG、JPEG、WebP 走像素解码/重新编码；GIF 用 `DecodeAll`/`EncodeAll` 保留全部帧；SVG 不是位图，走文本级压缩。
 3. JPEG 先应用 EXIF Orientation，避免去掉元数据后方向错误。
 4. 编码到 `bytes.Buffer`，尚不修改磁盘。
-5. 比较新旧大小；新数据没有更小时复制原图。
+5. 同格式压缩时比较新旧大小，新数据没有更小时复制原图。显式转换时按选定格式输出，即使体积增加。
 6. `nextOutputPath` 选择 `-min`、`-min-2` 等未占用名称。
 7. `writeAtomic` 在同目录写临时文件，完成后用硬链接原子地发布到正式路径。
 

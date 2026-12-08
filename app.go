@@ -209,7 +209,11 @@ func (a *imageApp) itemStatus(item *imageItem) {
 				ui.Text(message).Style(s.FontSize(11), s.TextColor(s.Palette.Danger), s.SingleLine(true)).Tooltip(message)
 			default:
 				saved := item.Size - status.result.OutputSize
-				if saved <= 0 {
+				if saved < 0 {
+					ui.Text(l.LargerItem(formatSize(-saved))).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+					return
+				}
+				if saved == 0 {
 					ui.Text(l.AlreadyOptimal()).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 					return
 				}
@@ -227,14 +231,14 @@ type compressionSummary struct {
 	original, saved int64
 }
 
-// summary 只累计有成功结果的条目，且每张图的节省量最低按零计算。
+// summary 只累计有成功结果的条目，并累计体积的净变化。
 func (a *imageApp) summary() compressionSummary {
 	var summary compressionSummary
 	for _, item := range a.items.Get() {
 		if result := item.status.Get().result; result != nil && result.Error == "" {
 			summary.finished++
 			summary.original += item.Size
-			summary.saved += max(0, item.Size-result.OutputSize)
+			summary.saved += item.Size - result.OutputSize
 		}
 	}
 	return summary
@@ -251,13 +255,16 @@ func (a *imageApp) footer() {
 			if total.finished == 0 {
 				return l.OutputHint()
 			}
+			if total.saved < 0 {
+				return l.LargerSummary(total.finished, formatSize(-total.saved))
+			}
 			if total.original > 0 {
 				percent := float64(total.saved) / float64(total.original) * 100
 				return l.DoneWithPercent(total.finished, formatSize(total.saved), fmt.Sprintf("%.0f", percent))
 			}
 			return l.DoneSummary(total.finished, formatSize(total.saved))
 		}).Style(s.FontSize(12), s.Grow(1), s.TextColor(s.Palette.TextMuted),
-			s.When(func() bool { return summary.Get().finished > 0 }, s.TextColor(s.Palette.Success)))
+			s.When(func() bool { return summary.Get().finished > 0 && summary.Get().saved >= 0 }, s.TextColor(s.Palette.Success)))
 		ui.Show(a.busy, func() {
 			ui.Text(func() string {
 				progress := a.progress.Get()

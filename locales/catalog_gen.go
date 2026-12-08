@@ -206,6 +206,38 @@ func (msgs Messages) AlreadyOptimal() string {
 	return Catalog.Format(msgs.locale, "alreadyOptimal", nil)
 }
 
+// LargerItem says "增加 {size}"
+// in the language the app shows.
+//
+// 单张图片转换后增加的体积
+func LargerItem(size string) string {
+	return i18n.Say(func(l string) string { return In(l).LargerItem(size) })
+}
+
+// LargerItem says "增加 {size}"
+// in the language of msgs.
+//
+// 单张图片转换后增加的体积
+func (msgs Messages) LargerItem(size string) string {
+	return Catalog.Format(msgs.locale, "largerItem", map[string]any{"size": size})
+}
+
+// LargerSummary says "已完成 {count} 张，体积共增加 {size}"
+// in the language the app shows.
+//
+// 底部汇总：完成数量与总体积净增加量
+func LargerSummary(count int, size string) string {
+	return i18n.Say(func(l string) string { return In(l).LargerSummary(count, size) })
+}
+
+// LargerSummary says "已完成 {count} 张，体积共增加 {size}"
+// in the language of msgs.
+//
+// 底部汇总：完成数量与总体积净增加量
+func (msgs Messages) LargerSummary(count int, size string) string {
+	return Catalog.Format(msgs.locale, "largerSummary", map[string]any{"count": count, "size": size})
+}
+
 // SavedItem says "−{size} · {percent}%"
 // in the language the app shows.
 //
@@ -460,13 +492,13 @@ func (msgs Messages) ConvertFormat() string {
 	return Catalog.Format(msgs.locale, "convertFormat", nil)
 }
 
-// ConvertFormatHint says "开启后，位图（PNG/JPEG/WebP/TIFF）会另存为下面选择的格式，体积通常更小；GIF 和 SVG …"
+// ConvertFormatHint says "开启后，位图（PNG/JPEG/WebP/TIFF）会另存为下面选择的格式，转换后体积可能增加。GIF 和 S…"
 // in the language the app shows.
 func ConvertFormatHint() string {
 	return i18n.Say(func(l string) string { return In(l).ConvertFormatHint() })
 }
 
-// ConvertFormatHint says "开启后，位图（PNG/JPEG/WebP/TIFF）会另存为下面选择的格式，体积通常更小；GIF 和 SVG …"
+// ConvertFormatHint says "开启后，位图（PNG/JPEG/WebP/TIFF）会另存为下面选择的格式，转换后体积可能增加。GIF 和 S…"
 // in the language of msgs.
 func (msgs Messages) ConvertFormatHint() string {
 	return Catalog.Format(msgs.locale, "convertFormatHint", nil)

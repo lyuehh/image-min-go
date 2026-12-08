@@ -17,6 +17,8 @@
   "processing": "Processing",
   "waiting": "Waiting",
   "alreadyOptimal": "Already optimal",
+  "largerItem": "+{size}",
+  "largerSummary": "Done {count}, total size increased by {size}",
   "savedItem": "−{size} · {percent}%",
 
   "doneWithPercent": "Done {count}, saved {saved} ({percent}%)",
@@ -41,7 +43,7 @@
   "lossyQuality": "Lossy quality",
   "losslessHint": "Lossless by default: JPEG is re-encoded at top quality, and the other formats are already lossless.",
   "convertFormat": "Convert to modern format",
-  "convertFormatHint": "When on, bitmaps (PNG/JPEG/WebP/TIFF) are saved as the format chosen below, usually smaller; GIF and SVG keep their original format.",
+  "convertFormatHint": "When on, bitmaps (PNG/JPEG/WebP/TIFF) are saved as the format chosen below and may be larger. GIF and SVG keep their original format.",
   "keepFormatHint": "Keeps the original format by default: a compressed copy is written next to the original in the same format.",
   "targetFormat": "Target format",
   "formatAvif": "AVIF",

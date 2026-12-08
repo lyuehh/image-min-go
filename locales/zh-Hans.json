@@ -21,6 +21,19 @@
   "processing": "处理中",
   "waiting": "等待压缩",
   "alreadyOptimal": "已是最优",
+  "largerItem": "增加 {size}",
+  "@largerItem": {
+    "description": "单张图片转换后增加的体积",
+    "placeholders": { "size": { "type": "String", "example": "4 KB" } }
+  },
+  "largerSummary": "已完成 {count} 张，体积共增加 {size}",
+  "@largerSummary": {
+    "description": "底部汇总：完成数量与总体积净增加量",
+    "placeholders": {
+      "count": { "type": "int", "example": "3" },
+      "size": { "type": "String", "example": "4 KB" }
+    }
+  },
   "savedItem": "−{size} · {percent}%",
   "@savedItem": {
     "description": "单条图片节省的体积与百分比，size 和 percent 均为已格式化好的字符串",
@@ -67,7 +80,7 @@
   "lossyQuality": "有损压缩质量",
   "losslessHint": "默认进行无损压缩：JPEG 以最高质量重新编码，其它格式本就无损。",
   "convertFormat": "转换为现代格式",
-  "convertFormatHint": "开启后，位图（PNG/JPEG/WebP/TIFF）会另存为下面选择的格式，体积通常更小；GIF 和 SVG 仍保持原格式。",
+  "convertFormatHint": "开启后，位图（PNG/JPEG/WebP/TIFF）会另存为下面选择的格式，转换后体积可能增加。GIF 和 SVG 仍保持原格式。",
   "keepFormatHint": "默认保持原格式，仅在原文件旁生成同格式的压缩副本。",
   "targetFormat": "目标格式",
   "formatAvif": "AVIF",
