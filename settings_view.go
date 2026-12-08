@@ -1,110 +1,107 @@
 package main
 
 import (
+	"fmt"
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	loc "github.com/lyuehh/image-min-go/locales"
 )
 
-// 本文件实现设置页面（以弹窗形式呈现）以及设置的打开、读取和持久化辅助逻辑。
-// 设置内容：切换界面语言（中文 / English）、是否允许有损压缩、有损压缩质量。
-//
-// 界面语言由 MyGO 原生 i18n 托管：选择语言调用 mygo.App.SetLocale，MyGO 负责持久化
-// 并通知各窗口重绘和菜单重建；本应用的设置文件只保存压缩相关偏好。
-
-// openSettings 打开设置弹窗。打开前把当前有损质量同步到滑块绑定的 quality 字段。
 func (a *imageApp) openSettings() {
-	a.quality = float64(a.settings.LossyQuality)
-	a.settingsOpen = true
+	a.settingsOpen.Set(true)
 }
 
-// persistSettings 把当前设置写回磁盘。它是“尽力保存”：失败不会打断界面操作，
-// 下一次修改仍会再尝试写入。保存发生在 UI 主线程、数据量极小，直接同步调用即可。
+// 尽力保存偏好，下一次修改时会再次尝试写入。
 func (a *imageApp) persistSettings() {
 	_ = saveSettings(a.settings)
 }
 
-// settingsDialog 绘制设置弹窗。只有 settingsOpen 为真时 Modal 才会渲染内容。
-func (a *imageApp) settingsDialog(c *ui.Context) {
-	if !a.settingsOpen {
-		return
-	}
-	t, s := c.Theme(), loc.In(c.Locale())
-	ui.Modal(c, &a.settingsOpen, func() {
-		ui.Column(c).Width(360).Gap(18).Children(func() {
-			ui.Text(c, s.SettingsTitle()).FontSize(17).FontWeight(700)
+func (a *imageApp) settingsDialog() {
+	c := ui.Current()
+	ui.Dialog(a.settingsOpen, func(ui.Element) {
+		lossy := ui.NewSignal(a.settings.AllowLossy)
+		quality := ui.NewSignal(float64(a.settings.LossyQuality))
+		convert := ui.NewSignal(a.settings.ConvertFormat)
+		target := ui.NewSignal(targetFormatIndex(a.settings.TargetFormat))
 
-			// 语言选择：Segmented 用 *int 选择，0=中文、1=English。
-			// 必须通过 .Changed() 判断是否切换——它会先把本帧的点击输入应用到 lang，
-			// 再返回结果；直接读取 lang 会拿到应用点击前的旧值，导致切换“不生效”。
-			ui.Column(c).Gap(7).Children(func() {
-				ui.Text(c, s.Language()).FontSize(12).FontWeight(600).TextColor(t.TextMuted)
-				lang := languageIndex(c.Locale())
-				seg := ui.Segmented(c, &lang, s.LangChinese(), s.LangEnglish()).Label(s.Language())
-				if seg.Changed() {
-					// SetLocale 立即让窗口以新语言重绘，并持久化到下次启动；
-					// 它还会触发 OnLocaleChanged，由 main.go 重建应用菜单。
-					mygo.App.SetLocale(languageCode(lang))
-				}
-			})
+		ui.Column().Style(s.Width(360), s.Gap(18)).Children(func() {
+			ui.Text(func() string { return loc.In(c.Locale()).SettingsTitle() }).Style(s.FontSize(17), s.FontWeight(700))
 
-			ui.Divider(c)
-
-			// 有损压缩开关：关闭=无损（默认），开启后才显示并启用质量滑块。
-			ui.Column(c).Gap(7).Children(func() {
-				ui.Row(c).Gap(10).Children(func() {
-					ui.Text(c, s.AllowLossy()).FontSize(13).FontWeight(600).Grow(1)
-					sw := ui.Switch(c, &a.settings.AllowLossy).Label(s.AllowLossy())
-					if sw.Changed() {
-						a.persistSettings()
-					}
+			ui.Column().Style(s.Gap(7)).Children(func() {
+				ui.Text(func() string { return loc.In(c.Locale()).Language() }).
+					Style(s.FontSize(12), s.FontWeight(600), s.TextColor(s.Palette.TextMuted))
+				ui.DynamicOn(c.Locale, func(locale string) {
+					l := loc.In(locale)
+					lang := ui.NewSignal(languageIndex(locale))
+					ui.Segmented(lang, l.LangChinese(), l.LangEnglish()).Label(l.Language()).
+						OnChange(func() { mygo.App.SetLocale(languageCode(lang.Get())) })
 				})
-				if a.settings.AllowLossy {
-					ui.Text(c, s.AllowLossyHint()).FontSize(11).TextColor(t.TextMuted)
-					ui.Row(c).Gap(10).Children(func() {
-						ui.Text(c, s.LossyQuality()).FontSize(12).TextColor(t.TextMuted).Grow(1)
-						slider := ui.StepSlider(c, &a.quality, minLossyQuality, maxLossyQuality, 1).Width(150).Label(s.LossyQuality())
-						ui.Textf(c, "%.0f", a.quality).Width(28).FontSize(12).FontFeatures("tnum")
-						if slider.Changed() {
-							a.settings.LossyQuality = int(a.quality)
+			})
+			ui.Divider()
+
+			ui.Column().Style(s.Gap(7)).Children(func() {
+				ui.Row().Style(s.Gap(10)).Children(func() {
+					ui.Text(func() string { return loc.In(c.Locale()).AllowLossy() }).
+						Style(s.FontSize(13), s.FontWeight(600), s.Grow(1))
+					ui.Switch(lossy, "").Label(func() string { return loc.In(c.Locale()).AllowLossy() }).
+						OnChange(func() {
+							a.settings.AllowLossy = lossy.Get()
 							a.persistSettings()
-						}
-					})
-				} else {
-					ui.Text(c, s.LosslessHint()).FontSize(11).TextColor(t.TextMuted)
-				}
-			})
-
-			ui.Divider(c)
-
-			// 转换格式开关：关闭=保持原格式（默认），开启后才显示并启用目标格式选择。
-			ui.Column(c).Gap(7).Children(func() {
-				ui.Row(c).Gap(10).Children(func() {
-					ui.Text(c, s.ConvertFormat()).FontSize(13).FontWeight(600).Grow(1)
-					sw := ui.Switch(c, &a.settings.ConvertFormat).Label(s.ConvertFormat())
-					if sw.Changed() {
-						a.persistSettings()
-					}
+						})
 				})
-				if a.settings.ConvertFormat {
-					ui.Text(c, s.ConvertFormatHint()).FontSize(11).TextColor(t.TextMuted)
-					// 目标格式：Segmented 用 *int 选择，0=AVIF、1=JPEG XL。通过 .Changed() 判断是否切换。
-					target := targetFormatIndex(a.settings.TargetFormat)
-					seg := ui.Segmented(c, &target, s.FormatAvif(), s.FormatJxl()).Label(s.TargetFormat())
-					if seg.Changed() {
-						a.settings.TargetFormat = targetFormatCode(target)
-						a.persistSettings()
-					}
-				} else {
-					ui.Text(c, s.KeepFormatHint()).FontSize(11).TextColor(t.TextMuted)
-				}
+				ui.Show(lossy, func() {
+					ui.Text(func() string { return loc.In(c.Locale()).AllowLossyHint() }).
+						Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+					ui.Row().Style(s.Gap(10)).Children(func() {
+						lossyQuality := func() string { return loc.In(c.Locale()).LossyQuality() }
+						ui.Text(lossyQuality).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Grow(1))
+						ui.StepSlider(quality, minLossyQuality, maxLossyQuality, 1).
+							Style(s.Width(150)).Label(lossyQuality).OnChange(func() {
+							a.settings.LossyQuality = int(quality.Get())
+							a.persistSettings()
+						})
+						ui.Text(func() string { return fmt.Sprintf("%.0f", quality.Get()) }).
+							Style(s.Width(28), s.FontSize(12), s.FontFeatures("tnum"))
+					})
+				}, func() {
+					ui.Text(func() string { return loc.In(c.Locale()).LosslessHint() }).
+						Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+				})
+			})
+			ui.Divider()
+
+			ui.Column().Style(s.Gap(7)).Children(func() {
+				ui.Row().Style(s.Gap(10)).Children(func() {
+					ui.Text(func() string { return loc.In(c.Locale()).ConvertFormat() }).
+						Style(s.FontSize(13), s.FontWeight(600), s.Grow(1))
+					ui.Switch(convert, "").Label(func() string { return loc.In(c.Locale()).ConvertFormat() }).
+						OnChange(func() {
+							a.settings.ConvertFormat = convert.Get()
+							a.persistSettings()
+						})
+				})
+				ui.Show(convert, func() {
+					ui.Text(func() string { return loc.In(c.Locale()).ConvertFormatHint() }).
+						Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+					ui.DynamicOn(c.Locale, func(locale string) {
+						l := loc.In(locale)
+						ui.Segmented(target, l.FormatAvif(), l.FormatJxl()).Label(l.TargetFormat()).
+							OnChange(func() {
+								a.settings.TargetFormat = targetFormatCode(target.Get())
+								a.persistSettings()
+							})
+					})
+				}, func() {
+					ui.Text(func() string { return loc.In(c.Locale()).KeepFormatHint() }).
+						Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+				})
 			})
 
-			ui.Row(c).Children(func() {
-				ui.Spacer(c)
-				if ui.PrimaryButton(c, s.Done()).Clicked() {
-					a.settingsOpen = false
-				}
+			ui.Row().Children(func() {
+				ui.Spacer()
+				ui.PrimaryButton(func() string { return loc.In(c.Locale()).Done() }).
+					OnClick(func() { a.settingsOpen.Set(false) })
 			})
 		})
 	})
@@ -149,7 +146,11 @@ func (a *imageApp) localizedMenu() *mygo.Menu {
 	return mygo.NewMenu([]*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu},
 		{Label: s.MenuFile(), Submenu: []*mygo.MenuItem{
-			{Label: s.MenuAddImages(), Accelerator: "CmdOrCtrl+O", Click: func(*mygo.MenuItem, *mygo.Window) { a.pickImages() }},
+			{Label: s.MenuAddImages(), Accelerator: "CmdOrCtrl+O", Click: func(*mygo.MenuItem, *mygo.Window) {
+				if a.window != nil {
+					a.window.Update(a.pickImages)
+				}
+			}},
 			mygo.Separator(),
 			{Role: mygo.RoleClose},
 		}},

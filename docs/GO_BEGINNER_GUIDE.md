@@ -265,48 +265,32 @@ func writeAtomic(...) (err error) { ... }
 本项目遵守两条规则：
 
 1. 文件扫描、对话框等待、图片编解码在 goroutine 中运行。
-2. `imageApp` 的 UI 状态只通过 `Window.Update` 在主线程修改。
+2. UI 状态在主线程修改。后台结果通过 `a.update` 交给当前窗口的 `Window.Update`，同一批信号写入会一起应用。
 
 ```go
 go func() {
-    items := inspectPaths(paths) // 后台工作
-    a.update(func() {            // 排回主线程
-        a.items = append(a.items, items...)
+    items := inspectPaths(paths)
+    a.update(func() {
+        a.merge(items)
     })
 }()
 ```
 
-注意：
-
-- 不要从 goroutine 保存或使用 `*ui.Context`；它只属于当前绘制帧。
-- `Window.Update` 是异步安排，不会等待闭包执行结束。
-- 压缩期间禁用添加/删除操作，是为了让后台保存的切片索引保持有效。
-- `go test -race ./...` 可以发现很多并发读写错误，但不能证明程序绝对没有竞态。
-- `sync.Mutex` 用 `Lock`/`Unlock` 保护复合状态；`atomic.Bool` 适合单个布尔标记。
+`Window.Update` 异步安排回调。压缩任务在启动时保存要处理的条目，后台读取各条目的路径并把结果交回主线程。`go test -race ./...` 可用于检查并发读写错误。
 
 ## 9. MyGO 原生 UI 的状态模型
 
-MyGO 的原生 UI 是“每帧根据状态重新声明界面”：
+每次挂载窗口时，`view` 构建一次界面。`imageApp` 里的信号保存状态，属性可以绑定到读取这些信号的函数。信号变化后，MyGO 更新依赖它的属性。
 
 ```go
-func (a *imageApp) view(c *ui.Context) {
-    if ui.Button(c, "清空").Clicked() {
-        a.items = nil
-    }
-}
+ui.Button("清空").
+    Disabled(func() bool { return len(a.items.Get()) == 0 || a.busy() }).
+    OnClick(func() { a.items.Set(nil) })
 ```
 
-元素对象只属于当前帧，真正持久的数据放在 `imageApp` 中。事件发生后 MyGO 再调用 `view`，新状态自然产生新界面。
+`Children(func() { ... })` 用闭包表达父子关系。`Style` 接受 `style` 包的属性，可将常用属性用 `style.Of` 组合起来。条件内容使用 `ui.Show` 或 `ui.Dynamic`。
 
-`Children(func() { ... })` 用闭包表达父子关系。链式调用：
-
-```go
-ui.Text(c, "标题").FontSize(17).FontWeight(650)
-```
-
-每个方法返回同一个 `*ui.Element`，所以能继续设置属性。这不是 Go 的特殊语法，只是普通方法连续调用。
-
-虚拟列表的 `Key` 必须稳定且唯一。本项目用图片绝对路径；如果改用当前索引，删除前面的行后，焦点或内部状态可能错误地跳到另一张图片。
+虚拟列表使用 `ui.List`。本项目用图片绝对路径作为稳定且唯一的键，删除前方条目时其余条目仍保持原有身份。
 
 ## 10. 图片压缩与文件安全
 
