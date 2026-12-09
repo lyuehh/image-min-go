@@ -137,18 +137,14 @@ func compressImage(path string, options CompressionOptions) CompressionResult {
 
 	// 用户显式开启“转换格式”时，把已解码的位图编码为 AVIF / JXL 并写成新扩展名。
 	// GIF 和 SVG 不会走到这里（它们在上面各有分支），因此动画与矢量不受影响。
-	// 若转换结果并不比原图更小（有损格式对已压缩图、或无损格式对有损源都可能变大），
-	// 则回退到保持原格式的常规压缩，守住“输出不会比原图更大”这一核心约定。
+	// 显式指定格式时，即使转换结果较大，也保存为所选格式。
 	if ext, ok := convertedExtension(options.TargetFormat); ok {
 		converted, encErr := encodeTargetFormat(img, ext, options)
 		if encErr != nil {
 			result.Error = "压缩失败: " + encErr.Error()
 			return result
 		}
-		if int64(converted.Len()) < info.Size() {
-			return writeConverted(path, ext, converted, info, result)
-		}
-		// 转换没有更小：继续往下走常规同格式压缩分支。
+		return writeConverted(path, ext, converted, info, result)
 	}
 
 	// bytes.Buffer 实现 io.Writer，把编码结果先放在内存中。这样可在落盘前比较大小，
@@ -219,7 +215,6 @@ func encodeTargetFormat(img image.Image, ext string, options CompressionOptions)
 }
 
 // writeConverted 把转换后的字节写到带新扩展名的输出路径，并如实报告体积。
-// 仅在转换结果确实更小时才会被调用（见 compressImage 中的判断）。
 func writeConverted(path, ext string, encoded *bytes.Buffer, info os.FileInfo, result CompressionResult) CompressionResult {
 	outputPath, err := nextOutputPathExt(path, ext)
 	if err != nil {

@@ -46,13 +46,11 @@ func openWindow() {
 		TitleBarStyle:   mygo.TitleBarHidden,
 		TitleBarHeight:  56,
 		BackgroundColor: "light-dark(#f4f4f6, #18181b)",
-		// 方法值 state.view 的类型是 func(*ui.Context)，ui.View 把它变成 MyGO
+		// 方法值 state.view 的类型是 func()，ui.View 把它变成 MyGO
 		// 原生内容。这里没有 URL、HTML 或 WebView。
 		Content: ui.View(state.view),
 	})
-	// Window.Update 能把后台 goroutine 的结果安全送回 UI 主线程。
 	state.window = mainWindow
-	state.update = mainWindow.Update
 }
 
 // enqueueFiles 接收 Finder“打开方式”等系统事件传来的路径。
@@ -65,8 +63,11 @@ func enqueueFiles(paths []string) {
 	if !applicationReady.Load() {
 		return
 	}
-	openWindow()
-	mainWindow.Update(func() { state.addPaths(takePending()) })
+	// 在主线程打开窗口并读取 mainWindow，再把文件扫描排入窗口的更新队列。
+	mygo.RunOnMain(func() {
+		openWindow()
+		mainWindow.Update(func() { state.addPaths(takePending()) })
+	})
 }
 
 // takePending 在锁内取走全部待处理路径。
@@ -93,7 +94,7 @@ func main() {
 		// 窗口内的原生界面会自动重绘，无需在此处理。
 		app.OnLocaleChanged(func(string) { app.SetMenu(state.localizedMenu()) })
 		openWindow()
-		state.addPaths(takePending())
+		mainWindow.Update(func() { state.addPaths(takePending()) })
 	})
 	app.OnWindowAllClosed(func() {})
 	app.OnActivate(func(hasVisibleWindows bool) {

@@ -36,7 +36,9 @@ func In(locale string) Messages { return Messages{locale} }
 
 // DropHere says "把图片拖到这里"
 // in the language the app shows.
-func DropHere() string { return In(i18n.Locale()).DropHere() }
+func DropHere() string {
+	return i18n.Say(func(l string) string { return In(l).DropHere() })
+}
 
 // DropHere says "把图片拖到这里"
 // in the language of msgs.
@@ -46,7 +48,9 @@ func (msgs Messages) DropHere() string {
 
 // DropHint says "支持 PNG、JPEG、GIF、WebP、TIFF 和 SVG，也可以拖入整个文件夹"
 // in the language the app shows.
-func DropHint() string { return In(i18n.Locale()).DropHint() }
+func DropHint() string {
+	return i18n.Say(func(l string) string { return In(l).DropHint() })
+}
 
 // DropHint says "支持 PNG、JPEG、GIF、WebP、TIFF 和 SVG，也可以拖入整个文件夹"
 // in the language of msgs.
@@ -56,7 +60,9 @@ func (msgs Messages) DropHint() string {
 
 // ChooseImages says "选择图片…"
 // in the language the app shows.
-func ChooseImages() string { return In(i18n.Locale()).ChooseImages() }
+func ChooseImages() string {
+	return i18n.Say(func(l string) string { return In(l).ChooseImages() })
+}
 
 // ChooseImages says "选择图片…"
 // in the language of msgs.
@@ -66,7 +72,9 @@ func (msgs Messages) ChooseImages() string {
 
 // NoImages says "还没有图片"
 // in the language the app shows.
-func NoImages() string { return In(i18n.Locale()).NoImages() }
+func NoImages() string {
+	return i18n.Say(func(l string) string { return In(l).NoImages() })
+}
 
 // NoImages says "还没有图片"
 // in the language of msgs.
@@ -78,7 +86,9 @@ func (msgs Messages) NoImages() string {
 // in the language the app shows.
 //
 // 工具栏左侧的图片数量
-func ImageCount(count int) string { return In(i18n.Locale()).ImageCount(count) }
+func ImageCount(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ImageCount(count) })
+}
 
 // ImageCount says "{count, plural, other {# 张图片}}"
 // in the language of msgs.
@@ -90,7 +100,9 @@ func (msgs Messages) ImageCount(count int) string {
 
 // LoadingImages says "正在读取图片"
 // in the language the app shows.
-func LoadingImages() string { return In(i18n.Locale()).LoadingImages() }
+func LoadingImages() string {
+	return i18n.Say(func(l string) string { return In(l).LoadingImages() })
+}
 
 // LoadingImages says "正在读取图片"
 // in the language of msgs.
@@ -100,7 +112,9 @@ func (msgs Messages) LoadingImages() string {
 
 // Clear says "清空"
 // in the language the app shows.
-func Clear() string { return In(i18n.Locale()).Clear() }
+func Clear() string {
+	return i18n.Say(func(l string) string { return In(l).Clear() })
+}
 
 // Clear says "清空"
 // in the language of msgs.
@@ -110,7 +124,9 @@ func (msgs Messages) Clear() string {
 
 // Settings says "设置"
 // in the language the app shows.
-func Settings() string { return In(i18n.Locale()).Settings() }
+func Settings() string {
+	return i18n.Say(func(l string) string { return In(l).Settings() })
+}
 
 // Settings says "设置"
 // in the language of msgs.
@@ -120,7 +136,9 @@ func (msgs Messages) Settings() string {
 
 // EmptyHint says "添加图片后将在这里显示"
 // in the language the app shows.
-func EmptyHint() string { return In(i18n.Locale()).EmptyHint() }
+func EmptyHint() string {
+	return i18n.Say(func(l string) string { return In(l).EmptyHint() })
+}
 
 // EmptyHint says "添加图片后将在这里显示"
 // in the language of msgs.
@@ -130,7 +148,9 @@ func (msgs Messages) EmptyHint() string {
 
 // Show says "显示"
 // in the language the app shows.
-func Show() string { return In(i18n.Locale()).Show() }
+func Show() string {
+	return i18n.Say(func(l string) string { return In(l).Show() })
+}
 
 // Show says "显示"
 // in the language of msgs.
@@ -140,7 +160,9 @@ func (msgs Messages) Show() string {
 
 // Remove says "移除"
 // in the language the app shows.
-func Remove() string { return In(i18n.Locale()).Remove() }
+func Remove() string {
+	return i18n.Say(func(l string) string { return In(l).Remove() })
+}
 
 // Remove says "移除"
 // in the language of msgs.
@@ -150,7 +172,9 @@ func (msgs Messages) Remove() string {
 
 // Processing says "处理中"
 // in the language the app shows.
-func Processing() string { return In(i18n.Locale()).Processing() }
+func Processing() string {
+	return i18n.Say(func(l string) string { return In(l).Processing() })
+}
 
 // Processing says "处理中"
 // in the language of msgs.
@@ -160,7 +184,9 @@ func (msgs Messages) Processing() string {
 
 // Waiting says "等待压缩"
 // in the language the app shows.
-func Waiting() string { return In(i18n.Locale()).Waiting() }
+func Waiting() string {
+	return i18n.Say(func(l string) string { return In(l).Waiting() })
+}
 
 // Waiting says "等待压缩"
 // in the language of msgs.
@@ -170,7 +196,9 @@ func (msgs Messages) Waiting() string {
 
 // AlreadyOptimal says "已是最优"
 // in the language the app shows.
-func AlreadyOptimal() string { return In(i18n.Locale()).AlreadyOptimal() }
+func AlreadyOptimal() string {
+	return i18n.Say(func(l string) string { return In(l).AlreadyOptimal() })
+}
 
 // AlreadyOptimal says "已是最优"
 // in the language of msgs.
@@ -178,12 +206,46 @@ func (msgs Messages) AlreadyOptimal() string {
 	return Catalog.Format(msgs.locale, "alreadyOptimal", nil)
 }
 
+// LargerItem says "增加 {size}"
+// in the language the app shows.
+//
+// 单张图片转换后增加的体积
+func LargerItem(size string) string {
+	return i18n.Say(func(l string) string { return In(l).LargerItem(size) })
+}
+
+// LargerItem says "增加 {size}"
+// in the language of msgs.
+//
+// 单张图片转换后增加的体积
+func (msgs Messages) LargerItem(size string) string {
+	return Catalog.Format(msgs.locale, "largerItem", map[string]any{"size": size})
+}
+
+// LargerSummary says "已完成 {count} 张，体积共增加 {size}"
+// in the language the app shows.
+//
+// 底部汇总：完成数量与总体积净增加量
+func LargerSummary(count int, size string) string {
+	return i18n.Say(func(l string) string { return In(l).LargerSummary(count, size) })
+}
+
+// LargerSummary says "已完成 {count} 张，体积共增加 {size}"
+// in the language of msgs.
+//
+// 底部汇总：完成数量与总体积净增加量
+func (msgs Messages) LargerSummary(count int, size string) string {
+	return Catalog.Format(msgs.locale, "largerSummary", map[string]any{"count": count, "size": size})
+}
+
 // SavedItem says "−{size} · {percent}%"
 // in the language the app shows.
 //
 // 单条图片节省的体积与百分比，size 和 percent
 // 均为已格式化好的字符串
-func SavedItem(size string, percent string) string { return In(i18n.Locale()).SavedItem(size, percent) }
+func SavedItem(size string, percent string) string {
+	return i18n.Say(func(l string) string { return In(l).SavedItem(size, percent) })
+}
 
 // SavedItem says "−{size} · {percent}%"
 // in the language of msgs.
@@ -199,7 +261,7 @@ func (msgs Messages) SavedItem(size string, percent string) string {
 //
 // 底部汇总：已完成数量、节省体积与整体百分比
 func DoneWithPercent(count int, saved string, percent string) string {
-	return In(i18n.Locale()).DoneWithPercent(count, saved, percent)
+	return i18n.Say(func(l string) string { return In(l).DoneWithPercent(count, saved, percent) })
 }
 
 // DoneWithPercent says "已完成 {count} 张，共节省 {saved}（{percent}%）"
@@ -214,7 +276,9 @@ func (msgs Messages) DoneWithPercent(count int, saved string, percent string) st
 // in the language the app shows.
 //
 // 底部汇总：无整体百分比时的版本
-func DoneSummary(count int, saved string) string { return In(i18n.Locale()).DoneSummary(count, saved) }
+func DoneSummary(count int, saved string) string {
+	return i18n.Say(func(l string) string { return In(l).DoneSummary(count, saved) })
+}
 
 // DoneSummary says "已完成 {count} 张，共节省 {saved}"
 // in the language of msgs.
@@ -226,7 +290,9 @@ func (msgs Messages) DoneSummary(count int, saved string) string {
 
 // OutputHint says "输出保存在原文件旁，不会覆盖原图"
 // in the language the app shows.
-func OutputHint() string { return In(i18n.Locale()).OutputHint() }
+func OutputHint() string {
+	return i18n.Say(func(l string) string { return In(l).OutputHint() })
+}
 
 // OutputHint says "输出保存在原文件旁，不会覆盖原图"
 // in the language of msgs.
@@ -236,7 +302,9 @@ func (msgs Messages) OutputHint() string {
 
 // Compress says "开始压缩"
 // in the language the app shows.
-func Compress() string { return In(i18n.Locale()).Compress() }
+func Compress() string {
+	return i18n.Say(func(l string) string { return In(l).Compress() })
+}
 
 // Compress says "开始压缩"
 // in the language of msgs.
@@ -246,7 +314,9 @@ func (msgs Messages) Compress() string {
 
 // Compressing says "压缩中"
 // in the language the app shows.
-func Compressing() string { return In(i18n.Locale()).Compressing() }
+func Compressing() string {
+	return i18n.Say(func(l string) string { return In(l).Compressing() })
+}
 
 // Compressing says "压缩中"
 // in the language of msgs.
@@ -256,7 +326,9 @@ func (msgs Messages) Compressing() string {
 
 // ProgressSpinner says "正在压缩"
 // in the language the app shows.
-func ProgressSpinner() string { return In(i18n.Locale()).ProgressSpinner() }
+func ProgressSpinner() string {
+	return i18n.Say(func(l string) string { return In(l).ProgressSpinner() })
+}
 
 // ProgressSpinner says "正在压缩"
 // in the language of msgs.
@@ -266,7 +338,9 @@ func (msgs Messages) ProgressSpinner() string {
 
 // PickDialogTitle says "选择要压缩的图片"
 // in the language the app shows.
-func PickDialogTitle() string { return In(i18n.Locale()).PickDialogTitle() }
+func PickDialogTitle() string {
+	return i18n.Say(func(l string) string { return In(l).PickDialogTitle() })
+}
 
 // PickDialogTitle says "选择要压缩的图片"
 // in the language of msgs.
@@ -276,7 +350,9 @@ func (msgs Messages) PickDialogTitle() string {
 
 // ImagesFilter says "图片"
 // in the language the app shows.
-func ImagesFilter() string { return In(i18n.Locale()).ImagesFilter() }
+func ImagesFilter() string {
+	return i18n.Say(func(l string) string { return In(l).ImagesFilter() })
+}
 
 // ImagesFilter says "图片"
 // in the language of msgs.
@@ -286,7 +362,9 @@ func (msgs Messages) ImagesFilter() string {
 
 // MenuFile says "文件"
 // in the language the app shows.
-func MenuFile() string { return In(i18n.Locale()).MenuFile() }
+func MenuFile() string {
+	return i18n.Say(func(l string) string { return In(l).MenuFile() })
+}
 
 // MenuFile says "文件"
 // in the language of msgs.
@@ -296,7 +374,9 @@ func (msgs Messages) MenuFile() string {
 
 // MenuAddImages says "添加图片…"
 // in the language the app shows.
-func MenuAddImages() string { return In(i18n.Locale()).MenuAddImages() }
+func MenuAddImages() string {
+	return i18n.Say(func(l string) string { return In(l).MenuAddImages() })
+}
 
 // MenuAddImages says "添加图片…"
 // in the language of msgs.
@@ -306,7 +386,9 @@ func (msgs Messages) MenuAddImages() string {
 
 // SettingsTitle says "设置"
 // in the language the app shows.
-func SettingsTitle() string { return In(i18n.Locale()).SettingsTitle() }
+func SettingsTitle() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsTitle() })
+}
 
 // SettingsTitle says "设置"
 // in the language of msgs.
@@ -316,7 +398,9 @@ func (msgs Messages) SettingsTitle() string {
 
 // Language says "语言"
 // in the language the app shows.
-func Language() string { return In(i18n.Locale()).Language() }
+func Language() string {
+	return i18n.Say(func(l string) string { return In(l).Language() })
+}
 
 // Language says "语言"
 // in the language of msgs.
@@ -326,7 +410,9 @@ func (msgs Messages) Language() string {
 
 // LangChinese says "中文"
 // in the language the app shows.
-func LangChinese() string { return In(i18n.Locale()).LangChinese() }
+func LangChinese() string {
+	return i18n.Say(func(l string) string { return In(l).LangChinese() })
+}
 
 // LangChinese says "中文"
 // in the language of msgs.
@@ -336,7 +422,9 @@ func (msgs Messages) LangChinese() string {
 
 // LangEnglish says "English"
 // in the language the app shows.
-func LangEnglish() string { return In(i18n.Locale()).LangEnglish() }
+func LangEnglish() string {
+	return i18n.Say(func(l string) string { return In(l).LangEnglish() })
+}
 
 // LangEnglish says "English"
 // in the language of msgs.
@@ -346,7 +434,9 @@ func (msgs Messages) LangEnglish() string {
 
 // AllowLossy says "允许有损压缩"
 // in the language the app shows.
-func AllowLossy() string { return In(i18n.Locale()).AllowLossy() }
+func AllowLossy() string {
+	return i18n.Say(func(l string) string { return In(l).AllowLossy() })
+}
 
 // AllowLossy says "允许有损压缩"
 // in the language of msgs.
@@ -356,7 +446,9 @@ func (msgs Messages) AllowLossy() string {
 
 // AllowLossyHint says "开启后 JPEG 会按下面的质量重新编码，体积更小但可能损失画质。"
 // in the language the app shows.
-func AllowLossyHint() string { return In(i18n.Locale()).AllowLossyHint() }
+func AllowLossyHint() string {
+	return i18n.Say(func(l string) string { return In(l).AllowLossyHint() })
+}
 
 // AllowLossyHint says "开启后 JPEG 会按下面的质量重新编码，体积更小但可能损失画质。"
 // in the language of msgs.
@@ -366,7 +458,9 @@ func (msgs Messages) AllowLossyHint() string {
 
 // LossyQuality says "有损压缩质量"
 // in the language the app shows.
-func LossyQuality() string { return In(i18n.Locale()).LossyQuality() }
+func LossyQuality() string {
+	return i18n.Say(func(l string) string { return In(l).LossyQuality() })
+}
 
 // LossyQuality says "有损压缩质量"
 // in the language of msgs.
@@ -376,7 +470,9 @@ func (msgs Messages) LossyQuality() string {
 
 // LosslessHint says "默认进行无损压缩：JPEG 以最高质量重新编码，其它格式本就无损。"
 // in the language the app shows.
-func LosslessHint() string { return In(i18n.Locale()).LosslessHint() }
+func LosslessHint() string {
+	return i18n.Say(func(l string) string { return In(l).LosslessHint() })
+}
 
 // LosslessHint says "默认进行无损压缩：JPEG 以最高质量重新编码，其它格式本就无损。"
 // in the language of msgs.
@@ -386,7 +482,9 @@ func (msgs Messages) LosslessHint() string {
 
 // ConvertFormat says "转换为现代格式"
 // in the language the app shows.
-func ConvertFormat() string { return In(i18n.Locale()).ConvertFormat() }
+func ConvertFormat() string {
+	return i18n.Say(func(l string) string { return In(l).ConvertFormat() })
+}
 
 // ConvertFormat says "转换为现代格式"
 // in the language of msgs.
@@ -394,11 +492,13 @@ func (msgs Messages) ConvertFormat() string {
 	return Catalog.Format(msgs.locale, "convertFormat", nil)
 }
 
-// ConvertFormatHint says "开启后，位图（PNG/JPEG/WebP/TIFF）会另存为下面选择的格式，体积通常更小；GIF 和 SVG …"
+// ConvertFormatHint says "开启后，位图（PNG/JPEG/WebP/TIFF）会另存为下面选择的格式，转换后体积可能增加。GIF 和 S…"
 // in the language the app shows.
-func ConvertFormatHint() string { return In(i18n.Locale()).ConvertFormatHint() }
+func ConvertFormatHint() string {
+	return i18n.Say(func(l string) string { return In(l).ConvertFormatHint() })
+}
 
-// ConvertFormatHint says "开启后，位图（PNG/JPEG/WebP/TIFF）会另存为下面选择的格式，体积通常更小；GIF 和 SVG …"
+// ConvertFormatHint says "开启后，位图（PNG/JPEG/WebP/TIFF）会另存为下面选择的格式，转换后体积可能增加。GIF 和 S…"
 // in the language of msgs.
 func (msgs Messages) ConvertFormatHint() string {
 	return Catalog.Format(msgs.locale, "convertFormatHint", nil)
@@ -406,7 +506,9 @@ func (msgs Messages) ConvertFormatHint() string {
 
 // KeepFormatHint says "默认保持原格式，仅在原文件旁生成同格式的压缩副本。"
 // in the language the app shows.
-func KeepFormatHint() string { return In(i18n.Locale()).KeepFormatHint() }
+func KeepFormatHint() string {
+	return i18n.Say(func(l string) string { return In(l).KeepFormatHint() })
+}
 
 // KeepFormatHint says "默认保持原格式，仅在原文件旁生成同格式的压缩副本。"
 // in the language of msgs.
@@ -416,7 +518,9 @@ func (msgs Messages) KeepFormatHint() string {
 
 // TargetFormat says "目标格式"
 // in the language the app shows.
-func TargetFormat() string { return In(i18n.Locale()).TargetFormat() }
+func TargetFormat() string {
+	return i18n.Say(func(l string) string { return In(l).TargetFormat() })
+}
 
 // TargetFormat says "目标格式"
 // in the language of msgs.
@@ -426,7 +530,9 @@ func (msgs Messages) TargetFormat() string {
 
 // FormatAvif says "AVIF"
 // in the language the app shows.
-func FormatAvif() string { return In(i18n.Locale()).FormatAvif() }
+func FormatAvif() string {
+	return i18n.Say(func(l string) string { return In(l).FormatAvif() })
+}
 
 // FormatAvif says "AVIF"
 // in the language of msgs.
@@ -436,7 +542,9 @@ func (msgs Messages) FormatAvif() string {
 
 // FormatJxl says "JPEG XL"
 // in the language the app shows.
-func FormatJxl() string { return In(i18n.Locale()).FormatJxl() }
+func FormatJxl() string {
+	return i18n.Say(func(l string) string { return In(l).FormatJxl() })
+}
 
 // FormatJxl says "JPEG XL"
 // in the language of msgs.
@@ -446,7 +554,9 @@ func (msgs Messages) FormatJxl() string {
 
 // Done says "完成"
 // in the language the app shows.
-func Done() string { return In(i18n.Locale()).Done() }
+func Done() string {
+	return i18n.Say(func(l string) string { return In(l).Done() })
+}
 
 // Done says "完成"
 // in the language of msgs.

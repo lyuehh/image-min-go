@@ -433,10 +433,9 @@ func writeSingleFrameGIF(t *testing.T, path string) {
 	}
 }
 
-// TestCompressConvertFallsBackWhenLarger 验证当转换结果比原图更大时，输出回退到保持原格式
-// 的常规压缩，守住“输出不会比原图更大”这一核心约定。对已压缩的有损 JPEG 做无损
-// AVIF 转换通常会显著变大，正好触发回退。
-func TestCompressConvertFallsBackWhenLarger(t *testing.T) {
+// TestCompressConvertsJPEGToAVIFEvenWhenLarger 验证显式选择 AVIF 后，
+// 即使无损转换比原 JPEG 大，也会输出真正的 AVIF 文件。
+func TestCompressConvertsJPEGToAVIFEvenWhenLarger(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "photo.jpg")
 	// 高熵噪点图使 JPEG 已经很小，无损 AVIF 难以更小。
@@ -457,16 +456,25 @@ func TestCompressConvertFallsBackWhenLarger(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 无损转换到 AVIF：预期比原 JPEG 大，因此回退到同格式输出。
-	result := compressImage(path, CompressionOptions{JPEGQuality: 100, TargetFormat: formatAVIF, Lossless: true})
+	// 通过设置生成转换参数，覆盖默认无损模式下的实际用法。
+	settings := defaultSettings()
+	settings.ConvertFormat = true
+	result := compressImage(path, CompressionOptions{JPEGQuality: settings.jpegQuality(), TargetFormat: settings.targetFormat(), Lossless: !settings.AllowLossy})
 	if result.Error != "" {
-		t.Fatalf("convert fallback error: %s", result.Error)
+		t.Fatalf("convert error: %s", result.Error)
 	}
-	if filepath.Ext(result.OutputPath) != ".jpg" {
-		t.Fatalf("expected fallback to .jpg, got %q", result.OutputPath)
+	if filepath.Ext(result.OutputPath) != ".avif" {
+		t.Fatalf("expected .avif, got %q", result.OutputPath)
 	}
-	if result.OutputSize > result.OriginalSize {
-		t.Fatalf("fallback output grew from %d to %d", result.OriginalSize, result.OutputSize)
+	if result.OutputSize <= result.OriginalSize {
+		t.Fatalf("test fixture should grow after conversion: %d to %d", result.OriginalSize, result.OutputSize)
+	}
+	data, err := os.ReadFile(result.OutputPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data) < 12 || string(data[4:12]) != "ftypavif" {
+		t.Fatal("converted file is missing its AVIF signature")
 	}
 }
 

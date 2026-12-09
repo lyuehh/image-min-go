@@ -3,303 +3,344 @@ package main
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	loc "github.com/lyuehh/image-min-go/locales"
 )
 
-// SVG 在包加载时解析一次，之后每一帧复用。MustParseSVG 在数据写错时会 panic，
+// SVG 在包加载时解析一次，之后复用。MustParseSVG 在数据写错时会 panic，
 // 适合这种由开发者写死、启动前就应该保证正确的资源；用户文件不能用 Must... 处理。
 var (
 	imageIcon = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="16" cy="9" r="1.6" fill="currentColor"/><path d="m6 17 4-4 3 2.8 2.2-2.2L18 17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`))
 	appIcon   = ui.MustParseSVG([]byte(`<svg viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="6" fill="currentColor"/><path d="m6.5 16.5 3.8-4 2.8 2.6 2.1-2.2 2.8 3.6" fill="none" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="8.5" r="1.5" fill="white"/></svg>`))
 )
 
-// imageItem 把磁盘元数据和 UI 运行状态组合在一起。
-//
-// 单独写一行 ImageInfo 是“匿名嵌入”：imageItem 可以直接使用 Path、Name、Size 等
-// 字段，就像它们声明在 imageItem 中一样。*CompressionResult 是指针；nil 表示还没有结果。
+// imageItem 把扫描到的文件信息和会变化的压缩状态放在一起。
+// ImageInfo 是嵌入字段，Go 允许用 item.Path 直接访问 item.ImageInfo.Path。
 type imageItem struct {
 	ImageInfo
-	Result     *CompressionResult
-	Processing bool
+	status *ui.Signal[imageStatus]
 }
 
-// imageApp 是单窗口应用的全部界面状态。
-//
-// UI 每次收到输入或状态更新时都会重新调用 view；因此状态不能放在 view 的局部变量里，
-// 而应保存在这个长期存在的结构体中。list 保存虚拟列表的滚动位置。
+// imageStatus 用一个值表示条目的当前阶段。result 为 nil 表示本轮还没有结果，
+// processing 为 true 表示条目已经进入本轮任务。任务完成后，result 也可能保存错误。
+type imageStatus struct {
+	result     *CompressionResult
+	processing bool
+}
+
+// batchProgress 记录本轮已处理数和总数。最后一个结果写回时会重置为零值。
+type batchProgress struct {
+	done, total int
+}
+
+// imageApp 保存窗口和应用状态。Signal[T] 是 MyGo 的泛型类型，T 是保存的值类型。
+// 界面在属性绑定里调用 Get() 时会订阅该信号，后续 Set() 会更新依赖它的界面。
 type imageApp struct {
-	items   []imageItem
-	busy    bool
-	loading int
-	// settings 是持久化的用户偏好（语言、是否有损、有损质量）。
-	settings Settings
-	// quality 绑定设置页里的有损质量滑块；它是 float64 因为 StepSlider 用浮点数。
-	quality float64
-	// settingsOpen 控制设置弹窗是否显示。
-	settingsOpen bool
-	dialogOpen   bool
-	// batchDone/batchTotal 追踪当前批量压缩进度，用于在底部显示“已处理 n/total”。
-	batchDone  int
-	batchTotal int
-	list       ui.ListState
-	window     *mygo.Window
-	// func(func()) 是“接收一个无参数函数、无返回值”的函数类型。生产环境把
-	// Window.Update 方法赋给它，后台任务通过它把状态修改排回 UI 主线程。
-	update func(func())
+	items        *ui.Signal[[]*imageItem]
+	loading      *ui.Signal[int]
+	dialogOpen   *ui.Signal[bool]
+	settingsOpen *ui.Signal[bool]
+	progress     *ui.Signal[batchProgress]
+	settings     Settings
+	window       *mygo.Window
 }
 
-// newImageApp 是构造函数。Go 没有 constructor 关键字，惯例用 NewXxx/newXxx 函数。
-// 启动时读取持久化设置；quality 滑块初始值来自设置里的有损质量。
+// newImageApp 初始化信号并载入上次保存的偏好。切片在 Go 中不能用 == 比较，
+// 所以列表信号用 slices.Equal 按顺序比较各条目的指针。条目自身的变化由 status 通知。
 func newImageApp() *imageApp {
-	s := loadSettings()
-	return &imageApp{settings: s, quality: float64(s.LossyQuality)}
-}
-
-// view 构建一帧原生界面。
-//
-// (a *imageApp) 是方法接收者：方法可通过 a 修改持久状态。c 只在当前帧有效，不能存到
-// goroutine 中。Children 接收闭包，在父元素作用域中声明子元素，形成 UI 树。
-func (a *imageApp) view(c *ui.Context) {
-	t := c.Theme()
-	root := ui.Column(c).Fill().Background(t.Background)
-	root.Children(func() {
-		a.titleBar(c)
-		ui.Column(c).Grow(1).MinHeight(0).Padding(18, 22, 22).Gap(14).Children(func() {
-			a.dropZone(c)
-			a.workspace(c)
-		})
-	})
-	// 设置弹窗在最外层绘制，覆盖在主界面之上。
-	a.settingsDialog(c)
-}
-
-// titleBar 绘制可拖动的自定义标题栏。
-func (a *imageApp) titleBar(c *ui.Context) {
-	// 一条赋值语句可同时声明多个变量。c.TitleBar() 返回系统交通灯/窗口按钮占用区域。
-	t, bar := c.Theme(), c.TitleBar()
-	// max 是 Go 内建函数；这里至少保留 56 DIP 高度，同时尊重系统要求的标题栏高度。
-	h := max(bar.Height, float32(56))
-	ui.Row(c).Height(h).Shrink(0).Padding(0, max(bar.Right, 16), 0, max(bar.Left, 16)).
-		BorderWidth(0, 0, 1, 0).BorderColor(t.Border).DragWindow().Children(func() {
-		ui.Spacer(c)
-		ui.Row(c).Gap(8).Children(func() {
-			ui.Icon(c, appIcon).Size(24, 24).TextColor(t.Accent)
-			ui.Text(c, "Image Min").FontSize(15).FontWeight(650)
-		})
-		ui.Spacer(c)
-	})
-}
-
-// dropZone 构建文件拖放区，并直接读取 MyGO 原生文件拖放事件。
-func (a *imageApp) dropZone(c *ui.Context) {
-	t, s := c.Theme(), loc.In(c.Locale())
-	zone := ui.Column(c).Height(150).Shrink(0).Center().Gap(7).Radius(16).Background(t.Surface).Border(1, t.Border)
-	if zone.FileDragOver() {
-		zone.Background(t.Accent.Alpha(0.08)).Border(2, t.Accent)
+	return &imageApp{
+		items:        ui.NewSignalFunc([]*imageItem(nil), slices.Equal),
+		loading:      ui.NewSignal(0),
+		dialogOpen:   ui.NewSignal(false),
+		settingsOpen: ui.NewSignal(false),
+		progress:     ui.NewSignal(batchProgress{}),
+		settings:     loadSettings(),
 	}
-	if paths := zone.DroppedFiles(); len(paths) > 0 {
-		// if 的初始化部分让 paths 只在这个 if 中存在。磁盘扫描会在 addPaths 中转到
-		// 后台 goroutine，避免目录较大时阻塞界面。
-		a.addPaths(paths)
-	}
-	zone.Children(func() {
-		ui.Box(c).Size(42, 42).Radius(12).Center().Background(t.Accent.Alpha(0.12)).TextColor(t.Accent).Children(func() {
-			ui.Icon(c, imageIcon).Size(23, 23)
+}
+
+func (a *imageApp) busy() bool { return a.progress.Get().total > 0 }
+
+// view 在窗口挂载时构建界面。签名中的 (a *imageApp) 是方法接收者，
+// 方法通过 a 访问同一个应用实例。Children 接收一个函数，其中创建的元素属于当前容器。
+func (a *imageApp) view() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background)).Children(func() {
+		a.titleBar()
+		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Padding(18, 22, 22), s.Gap(14)).Children(func() {
+			a.dropZone()
+			a.workspace()
 		})
-		ui.Text(c, s.DropHere()).FontSize(17).FontWeight(650)
-		ui.Text(c, s.DropHint()).FontSize(12).TextColor(t.TextMuted)
-		if ui.Button(c, s.ChooseImages()).Disabled(a.busy || a.dialogOpen).Clicked() {
-			a.pickImages()
-		}
+	})
+	a.settingsDialog()
+}
+
+func (a *imageApp) titleBar() {
+	// 给系统窗口按钮预留空间。Dynamic 在读取到新的标题栏尺寸时重新计算样式。
+	bar := ui.Current().TitleBar()
+	ui.Row().Style(s.NoShrink(true), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border),
+		s.Dynamic(func() s.Attr {
+			insets := bar.Get()
+			// 两侧都预留较宽的一侧所需的空间，让标题保持居中。
+			padding := max(insets.Left, insets.Right, 16)
+			return s.Of(s.Height(max(insets.Height, 56)), s.PaddingX(padding))
+		}),
+	).DragWindow().Children(func() {
+		ui.Spacer()
+		ui.Row().Style(s.Gap(8)).Children(func() {
+			// SVG 图片会保留图标中的白色线条，Icon 会将所有形状染成同一种颜色。
+			ui.Image(appIcon).Style(s.Width(24), s.Height(24), s.TextColor(s.Palette.Accent))
+			ui.Text("Image Min").Style(s.FontSize(15), s.FontWeight(650))
+		})
+		ui.Spacer()
 	})
 }
 
-// workspace 绘制工具栏、虚拟列表和底部汇总栏。
-func (a *imageApp) workspace(c *ui.Context) {
-	t, s := c.Theme(), loc.In(c.Locale())
-	ui.Column(c).Grow(1).MinHeight(0).Radius(14).Background(t.Surface).Border(1, t.Border).Clip().Children(func() {
-		ui.Row(c).Height(54).Shrink(0).PaddingX(14).Gap(10).Children(func() {
-			count := s.NoImages()
-			if len(a.items) > 0 {
-				count = s.ImageCount(len(a.items))
-			}
-			if a.loading > 0 {
-				ui.Spinner(c).Label(s.LoadingImages())
-			}
-			ui.Text(c, count).FontSize(12).TextColor(t.TextMuted).Grow(1)
-			if ui.Button(c, s.Settings()).Clicked() {
-				a.openSettings()
-			}
-			if ui.Button(c, s.Clear()).Disabled(len(a.items) == 0 || a.busy).Clicked() {
-				a.items = nil
-			}
+// dropZone 把拖放事件和视觉反馈连起来。鼠标拖入或拖出时 over.Set 更新信号，
+// s.When 据此应用高亮样式。放下文件时，MyGo 把路径传给 addPaths。
+func (a *imageApp) dropZone() {
+	c := ui.Current()
+	over := ui.NewSignal(false)
+	ui.Column().Style(s.Height(150), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center),
+		s.Gap(7), s.Radius(16), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.When(over, s.Background(s.Palette.Accent.Alpha(0.08)), s.BorderWidth(2), s.BorderColor(s.Palette.Accent)),
+	).OnFileDragOver(over.Set).OnFileDrop(a.addPaths).Children(func() {
+		ui.Box().Style(s.Width(42), s.Height(42), s.Radius(12), s.Align(s.Center), s.Justify(s.Center),
+			s.Background(s.Palette.Accent.Alpha(0.12)), s.TextColor(s.Palette.Accent)).Children(func() {
+			ui.Icon(imageIcon).Style(s.Width(23), s.Height(23))
 		})
-		ui.Divider(c)
-		a.fileList(c)
-		ui.Divider(c)
-		a.footer(c)
+		// 这里把函数传给 Text。函数读取当前语言，切换语言后 MyGo 会再次求值。
+		ui.Text(func() string { return loc.In(c.Locale()).DropHere() }).Style(s.FontSize(17), s.FontWeight(650))
+		ui.Text(func() string { return loc.In(c.Locale()).DropHint() }).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		ui.Button(func() string { return loc.In(c.Locale()).ChooseImages() }).
+			Disabled(func() bool { return a.busy() || a.dialogOpen.Get() }).OnClick(a.pickImages)
 	})
 }
 
-// fileList 使用虚拟列表显示文件。虚拟列表只构建当前可见行，大批图片也不会为每一行
-// 同时创建绘制对象。
-func (a *imageApp) fileList(c *ui.Context) {
-	t, s := c.Theme(), loc.In(c.Locale())
-	remove := -1
-	// any 是 interface{} 的别名，可容纳任意类型。用稳定的绝对路径作为 key，删除行时
-	// MyGO 仍能把焦点和滚动状态对应到正确图片，而不是错误地按旧索引对应。
-	a.list.Key = func(row int) any { return a.items[row].Path }
-	a.list.Label = func(row int) string { return a.items[row].Name }
-	ui.List(c, &a.list, len(a.items), func(i int) {
-		// 取得切片元素的指针，避免复制结构体，也让状态读取都指向当前条目。
-		item := &a.items[i]
-		ui.Row(c).Key(item.Path).MinHeight(64).Padding(9, 13).Gap(11).Children(func() {
-			ui.Box(c).Size(34, 34).Shrink(0).Radius(9).Center().Background(t.Accent.Alpha(0.1)).TextColor(t.Accent).Children(func() {
-				ui.Icon(c, imageIcon).Size(18, 18)
+func (a *imageApp) workspace() {
+	c := ui.Current()
+	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Radius(14), s.Background(s.Palette.Surface),
+		s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip)).Children(func() {
+		ui.Row().Style(s.Height(54), s.NoShrink(true), s.PaddingX(14), s.Gap(10)).Children(func() {
+			ui.Show(func() bool { return a.loading.Get() > 0 }, func() {
+				ui.Spinner().Label(func() string { return loc.In(c.Locale()).LoadingImages() })
 			})
-			ui.Column(c).Grow(1).MinWidth(90).Gap(2).Children(func() {
-				ui.Text(c, item.Name).FontSize(13).FontWeight(600).SingleLine()
-				ui.Text(c, filepath.Dir(item.Path)).FontSize(10).TextColor(t.TextMuted).SingleLine()
-			})
-			ui.Text(c, formatSize(item.Size)).Width(82).TextAlign(ui.End).FontSize(11).TextColor(t.TextMuted).FontFeatures("tnum")
-			a.itemStatus(c, item)
-			if item.Result != nil && item.Result.Error == "" {
-				if ui.Button(c, s.Show()).Clicked() {
-					mygo.Shell.ShowItemInFolder(item.Result.OutputPath)
+			ui.Text(func() string {
+				l := loc.In(c.Locale())
+				if count := len(a.items.Get()); count > 0 {
+					return l.ImageCount(count)
 				}
-			} else if ui.Button(c, s.Remove()).Disabled(a.busy).Clicked() {
-				remove = i
+				return l.NoImages()
+			}).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Grow(1))
+			ui.Button(func() string { return loc.In(c.Locale()).Settings() }).OnClick(a.openSettings)
+			ui.Button(func() string { return loc.In(c.Locale()).Clear() }).
+				Disabled(func() bool { return len(a.items.Get()) == 0 || a.busy() }).
+				OnClick(func() { a.items.Set(nil) })
+		})
+		ui.Divider()
+		a.fileList()
+		ui.Divider()
+		a.footer()
+	})
+}
+
+// fileList 列表为空时显示提示，有内容时使用只挂载所需行的虚拟列表。
+// 绝对路径是每行的稳定键，删除前面的文件后，后面各行仍能按原路径识别。
+func (a *imageApp) fileList() {
+	c := ui.Current()
+	ui.Show(func() bool { return len(a.items.Get()) == 0 }, func() {
+		ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Text(func() string { return loc.In(c.Locale()).EmptyHint() }).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		})
+	}, func() {
+		// MyGo 的列表行默认纵向布局，显式让图标、文件信息和操作横排。
+		ui.List(a.items, func(item *imageItem) string { return item.Path }, func(item *imageItem, row ui.ListRow) {
+			row.Element().Children(func() {
+				ui.Box().Style(s.Width(34), s.Height(34), s.NoShrink(true), s.Radius(9), s.Align(s.Center), s.Justify(s.Center),
+					s.Background(s.Palette.Accent.Alpha(0.1)), s.TextColor(s.Palette.Accent)).Children(func() {
+					ui.Icon(imageIcon).Style(s.Width(18), s.Height(18))
+				})
+				ui.Column().Style(s.Grow(1), s.MinWidth(90), s.Gap(2)).Children(func() {
+					ui.Text(item.Name).Style(s.FontSize(13), s.FontWeight(600), s.SingleLine(true))
+					ui.Text(filepath.Dir(item.Path)).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+				})
+				ui.Text(formatSize(item.Size)).Style(s.Width(82), s.TextAlign(s.End), s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.FontFeatures("tnum"))
+				a.itemStatus(item)
+				ui.Show(func() bool {
+					result := item.status.Get().result
+					return result != nil && result.Error == ""
+				}, func() {
+					ui.Button(func() string { return loc.In(c.Locale()).Show() }).OnClick(func() {
+						mygo.Shell.ShowItemInFolder(item.status.Get().result.OutputPath)
+					})
+				}, func() {
+					ui.Button(func() string { return loc.In(c.Locale()).Remove() }).Disabled(a.busy).OnClick(func() {
+						// DeleteFunc 会修改传入切片的底层数组。先复制，保留信号里的旧值供比较。
+						a.items.Set(slices.DeleteFunc(slices.Clone(a.items.Get()), func(other *imageItem) bool { return other == item }))
+					})
+				})
+			})
+		}).RowStyle(s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.MinHeight(64), s.Padding(9, 13), s.Gap(11))).
+			RowLabel(func(item *imageItem) string { return item.Name }).Style(s.Grow(1), s.MinHeight(0))
+	})
+}
+
+// itemStatus 在状态或语言变化时重建这一小块内容。switch 不带表达式时，
+// Go 从上往下检查每个 case，执行第一个成立的分支。
+func (a *imageApp) itemStatus(item *imageItem) {
+	c := ui.Current()
+	ui.Row().Style(s.Width(130), s.NoShrink(true), s.Justify(s.End), s.Gap(5)).Children(func() {
+		ui.Dynamic(func() {
+			status := item.status.Get()
+			l := loc.In(c.Locale())
+			switch {
+			case item.Error != "":
+				ui.Text(item.Error).Style(s.FontSize(11), s.TextColor(s.Palette.Danger), s.SingleLine(true)).Tooltip(item.Error)
+			case status.processing:
+				ui.Spinner().Label(l.Processing())
+				ui.Text(l.Processing()).Style(s.FontSize(11), s.TextColor(s.Palette.Accent))
+			case status.result == nil:
+				ui.Text(l.Waiting()).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+			case status.result.Error != "":
+				message := status.result.Error
+				ui.Text(message).Style(s.FontSize(11), s.TextColor(s.Palette.Danger), s.SingleLine(true)).Tooltip(message)
+			default:
+				saved := item.Size - status.result.OutputSize
+				if saved < 0 {
+					ui.Text(l.LargerItem(formatSize(-saved))).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+					return
+				}
+				if saved == 0 {
+					ui.Text(l.AlreadyOptimal()).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+					return
+				}
+				// 先转为浮点数再做除法，保留小于 1 的节省比例。
+				percent := float64(saved) / float64(item.Size) * 100
+				ui.Text(l.SavedItem(formatSize(saved), fmt.Sprintf("%.0f", percent))).
+					Style(s.FontSize(11), s.FontWeight(650), s.TextColor(s.Palette.Success), s.FontFeatures("tnum"))
 			}
 		})
-	}).Grow(1).Children(func() {
-		if len(a.items) == 0 {
-			ui.Column(c).Grow(1).Center().Children(func() {
-				ui.Text(c, s.EmptyHint()).FontSize(12).TextColor(t.TextMuted)
-			})
-		}
 	})
-	// 不要在 List 的 row 回调正在按旧长度遍历时立刻改变切片，否则后续索引可能越界。
-	// 先记下索引，列表构建结束后再删除。append(a[:i], a[i+1:]...) 是常见切片删除法。
-	if remove >= 0 {
-		a.items = append(a.items[:remove], a.items[remove+1:]...)
+}
+
+type compressionSummary struct {
+	finished        int
+	original, saved int64
+}
+
+// summary 只累计有成功结果的条目，并累计体积的净变化。
+func (a *imageApp) summary() compressionSummary {
+	var summary compressionSummary
+	for _, item := range a.items.Get() {
+		if result := item.status.Get().result; result != nil && result.Error == "" {
+			summary.finished++
+			summary.original += item.Size
+			summary.saved += item.Size - result.OutputSize
+		}
 	}
+	return summary
 }
 
-// itemStatus 根据条目的状态选择“等待、处理中、失败、完成”四种展示。
-func (a *imageApp) itemStatus(c *ui.Context, item *imageItem) {
-	t, s := c.Theme(), loc.In(c.Locale())
-	box := ui.Row(c).Width(130).Shrink(0).Justify(ui.End).Gap(5)
-	box.Children(func() {
-		// 不带表达式的 switch 等价于 switch true，按顺序选择第一个成立条件。
-		switch {
-		case item.Error != "":
-			ui.Text(c, item.Error).FontSize(11).TextColor(t.Danger).SingleLine().Tooltip(item.Error)
-		case item.Processing:
-			ui.Spinner(c).Label(s.Processing())
-			ui.Text(c, s.Processing()).FontSize(11).TextColor(t.Accent)
-		case item.Result == nil:
-			ui.Text(c, s.Waiting()).FontSize(11).TextColor(t.TextMuted)
-		case item.Result.Error != "":
-			ui.Text(c, item.Result.Error).FontSize(11).TextColor(t.Danger).SingleLine().Tooltip(item.Result.Error)
-		default:
-			saved := item.Size - item.Result.OutputSize
-			if saved <= 0 {
-				ui.Text(c, s.AlreadyOptimal()).FontSize(11).TextColor(t.TextMuted)
-				return
+func (a *imageApp) footer() {
+	c := ui.Current()
+	// Memo 缓存由信号计算出的值，列表或条目状态变化时再计算。文案和颜色共用它。
+	summary := ui.NewMemo(a.summary)
+	ui.Row().Style(s.Height(52), s.NoShrink(true), s.PaddingX(14), s.Gap(12)).Children(func() {
+		ui.Text(func() string {
+			l := loc.In(c.Locale())
+			total := summary.Get()
+			if total.finished == 0 {
+				return l.OutputHint()
 			}
-			// 整数相除会丢掉小数，所以先显式转为 float64 再计算百分比。
-			percent := float64(saved) / float64(item.Size) * 100
-			ui.Text(c, s.SavedItem(formatSize(saved), fmt.Sprintf("%.0f", percent))).FontSize(11).FontWeight(650).TextColor(t.Success).FontFeatures("tnum")
-		}
+			if total.saved < 0 {
+				return l.LargerSummary(total.finished, formatSize(-total.saved))
+			}
+			if total.original > 0 {
+				percent := float64(total.saved) / float64(total.original) * 100
+				return l.DoneWithPercent(total.finished, formatSize(total.saved), fmt.Sprintf("%.0f", percent))
+			}
+			return l.DoneSummary(total.finished, formatSize(total.saved))
+		}).Style(s.FontSize(12), s.Grow(1), s.TextColor(s.Palette.TextMuted),
+			s.When(func() bool { return summary.Get().finished > 0 && summary.Get().saved >= 0 }, s.TextColor(s.Palette.Success)))
+		ui.Show(a.busy, func() {
+			ui.Text(func() string {
+				progress := a.progress.Get()
+				return fmt.Sprintf("%d/%d", progress.done, progress.total)
+			}).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.FontFeatures("tnum"))
+			ui.Spinner().Label(func() string { return loc.In(c.Locale()).ProgressSpinner() })
+		})
+		ui.PrimaryButton(func() string {
+			l := loc.In(c.Locale())
+			if a.busy() {
+				return l.Compressing()
+			}
+			return l.Compress()
+		}).Disabled(func() bool { return !a.canCompress() }).OnClick(a.compress)
 	})
 }
 
-// footer 显示批量统计和主要操作按钮。
-func (a *imageApp) footer(c *ui.Context) {
-	t, s := c.Theme(), loc.In(c.Locale())
-	ui.Row(c).Height(52).Shrink(0).PaddingX(14).Gap(12).Children(func() {
-		finished, saved := a.totals()
-		if finished > 0 {
-			// 累计已完成图片的原始总体积，算出整体节省百分比。
-			if originalTotal := a.finishedOriginalSize(); originalTotal > 0 {
-				percent := float64(saved) / float64(originalTotal) * 100
-				ui.Text(c, s.DoneWithPercent(finished, formatSize(saved), fmt.Sprintf("%.0f", percent))).FontSize(12).TextColor(t.Success).Grow(1)
-			} else {
-				ui.Text(c, s.DoneSummary(finished, formatSize(saved))).FontSize(12).TextColor(t.Success).Grow(1)
-			}
-		} else {
-			ui.Text(c, s.OutputHint()).FontSize(12).TextColor(t.TextMuted).Grow(1)
-		}
-		label := s.Compress()
-		if a.busy {
-			label = s.Compressing()
-			if a.batchTotal > 0 {
-				ui.Textf(c, "%d/%d", a.batchDone, a.batchTotal).FontSize(12).TextColor(t.TextMuted).FontFeatures("tnum")
-			}
-			ui.Spinner(c).Label(s.ProgressSpinner())
-		}
-		if ui.PrimaryButton(c, label).Disabled(!a.canCompress()).Clicked() {
-			a.compress()
-		}
-	})
-}
-
-// addPaths 异步扫描文件，完成后在 UI 主线程合并结果。
+// addPaths 在主线程更新扫描计数，再用 go 启动后台扫描。计数能覆盖同时添加
+// 多批文件的情况，只要还有扫描未返回，界面就继续显示加载状态。
 func (a *imageApp) addPaths(paths []string) {
-	if len(paths) == 0 || a.busy || a.window == nil {
+	if len(paths) == 0 || a.busy() || a.window == nil {
 		return
 	}
-	a.loading++
-	// go 关键字启动 goroutine。goroutine 很轻量，但不能直接修改 UI 状态；否则会与
-	// 主线程同时读写 a.items/a.loading，产生 data race。
+	a.loading.Set(a.loading.Get() + 1)
 	go func() {
 		items := inspectPaths(paths)
-		// update 把闭包安排到 UI 主线程执行，同时请求重绘。
 		a.update(func() {
-			a.loading--
+			a.loading.Set(a.loading.Get() - 1)
 			a.merge(items)
 		})
 	}()
 }
 
-// merge 把扫描结果加入列表，并按绝对路径去重。
+// update 接收一个无参数、无返回值的函数，供后台任务提交界面更新。
+// RunOnMain 让读取 a.window 的操作发生在主线程。Window.Update 把回调排入队列，
+// 执行时将其中的信号写入作为一批处理，界面会看到这一批更新后的状态。
+func (a *imageApp) update(fn func()) {
+	mygo.RunOnMain(func() { a.window.Update(fn) })
+}
+
+// merge 以绝对路径去重，并保留已有条目及其压缩结果。seen 是用作集合的 map，
+// Go 读取其中不存在的键时会得到 bool 的零值 false。
 func (a *imageApp) merge(infos []ImageInfo) {
-	seen := make(map[string]bool, len(a.items)+len(infos))
-	for _, item := range a.items {
+	current := a.items.Get()
+	items := slices.Clone(current)
+	seen := make(map[string]bool, len(current)+len(infos))
+	for _, item := range current {
 		seen[item.Path] = true
 	}
 	for _, info := range infos {
 		if !seen[info.Path] {
-			a.items = append(a.items, imageItem{ImageInfo: info})
+			items = append(items, &imageItem{ImageInfo: info, status: ui.NewSignal(imageStatus{})})
 			seen[info.Path] = true
 		}
 	}
+	a.items.Set(items)
 }
 
-// pickImages 在 goroutine 中打开系统文件选择器。
-// Dialog.Open 会一直等到用户选择或取消；放在后台才能保持 UI 可响应。
+// pickImages 在后台等待系统文件选择框。启动前先在主线程记录窗口和当前文案，
+// 返回后再通过 update 清除对话框状态，并把选中的路径交给同一个扫描入口。
 func (a *imageApp) pickImages() {
-	if a.dialogOpen || a.busy || a.window == nil {
+	if a.dialogOpen.Get() || a.busy() || a.window == nil {
 		return
 	}
-	a.dialogOpen = true
-	// 对话框文案在 goroutine 外按当前语言取好；后台线程不持有 UI 上下文。
-	s := loc.In(mygo.App.Locale())
+	a.dialogOpen.Set(true)
+	window := a.window
+	l := loc.In(mygo.App.Locale())
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-			Parent:   a.window,
-			Title:    s.PickDialogTitle(),
-			Filters:  []mygo.FileFilter{{Name: s.ImagesFilter(), Extensions: []string{"png", "jpg", "jpeg", "gif", "webp", "tif", "tiff", "svg"}}},
+			Parent:   window,
+			Title:    l.PickDialogTitle(),
+			Filters:  []mygo.FileFilter{{Name: l.ImagesFilter(), Extensions: []string{"png", "jpg", "jpeg", "gif", "webp", "tif", "tiff", "svg"}}},
 			Multiple: true,
 		})
-		// err == nil 只说明对话框本身没有失败；用户取消时 paths 通常为空，addPaths
-		// 会安全地直接返回。
 		a.update(func() {
-			a.dialogOpen = false
+			a.dialogOpen.Set(false)
 			if err == nil {
 				a.addPaths(paths)
 			}
@@ -307,85 +348,57 @@ func (a *imageApp) pickImages() {
 	}()
 }
 
-// compress 启动一次批量压缩。它先在 UI 线程冻结可变操作，再由一个 goroutine 顺序
-// 压缩文件；顺序处理可避免多张大图同时解码造成内存峰值。
+// compress 在主线程准备本批任务，再让一个 goroutine 逐张压缩。串行处理图片
+// 可以限制同时解码多张大图造成的内存开销。
 func (a *imageApp) compress() {
 	if !a.canCompress() || a.window == nil {
 		return
 	}
-	a.busy = true
-	// 重置批量进度计数，用于底部显示 n/total。
-	a.batchDone = 0
-	// 根据设置决定 JPEG 质量：无损模式固定最高质量，有损模式用用户设定的质量。
-	quality := a.settings.jpegQuality()
-	// 目标格式为空表示保持原格式；开启转换后为 "avif" / "jxl"。无损标志跟随有损开关。
+	// 开始前复制本轮参数，运行中调整设置会在下一轮生效。
 	options := CompressionOptions{
-		JPEGQuality:  quality,
+		JPEGQuality:  a.settings.jpegQuality(),
 		TargetFormat: a.settings.targetFormat(),
 		Lossless:     !a.settings.AllowLossy,
 	}
-	var work []int
-	for i := range a.items {
-		if a.items[i].Error == "" {
-			a.items[i].Processing = true
-			a.items[i].Result = nil
-			work = append(work, i)
+	// 工作切片存放条目指针。后台只读取条目的路径，界面状态仍由主线程写入。
+	var work []*imageItem
+	for _, item := range a.items.Get() {
+		if item.Error == "" {
+			item.status.Set(imageStatus{processing: true})
+			work = append(work, item)
 		}
 	}
-	a.batchTotal = len(work)
+	progress := batchProgress{total: len(work)}
+	a.progress.Set(progress)
 	go func() {
-		for _, index := range work {
-			// busy 期间添加、清空、移除按钮都被禁用，所以 items 的索引保持稳定。
-			result := compressImage(a.items[index].Path, options)
-			// result 在本次循环中是独立变量；取 &result 后 Go 会进行逃逸分析，把需要的
-			// 值安全放到堆上。不要把旧版 Go 中复用的 range 变量地址用于这种场景。
+		for index, item := range work {
+			result := compressImage(item.Path, options)
+			next := batchProgress{done: index + 1, total: len(work)}
+			if next.done == next.total {
+				next = batchProgress{}
+			}
+			// 回调捕获本轮循环的条目、结果和进度。取 &result 后，Go 会保证
+			// 结果在回调和界面仍引用它时有效。
 			a.update(func() {
-				a.items[index].Processing = false
-				a.items[index].Result = &result
-				a.batchDone++
+				item.status.Set(imageStatus{result: &result})
+				a.progress.Set(next)
 			})
 		}
-		a.update(func() {
-			a.busy = false
-			a.batchTotal = 0
-		})
 	}()
 }
 
-// finishedOriginalSize 累计已成功压缩图片的原始总字节数，用于计算整体节省百分比。
-func (a *imageApp) finishedOriginalSize() int64 {
-	var total int64
-	for _, item := range a.items {
-		if item.Result != nil && item.Result.Error == "" {
-			total += item.Size
-		}
-	}
-	return total
-}
-
-// canCompress 集中定义按钮可用条件，避免 UI 与实际操作使用两套不一致的判断。
+// canCompress 同时用于按钮禁用条件和任务入口。扫描完成且至少有一个可处理
+// 的文件时才能开始，已经在运行的批次也会阻止重复启动。
 func (a *imageApp) canCompress() bool {
-	if a.busy || a.loading > 0 {
+	if a.busy() || a.loading.Get() > 0 {
 		return false
 	}
-	for _, item := range a.items {
+	for _, item := range a.items.Get() {
 		if item.Error == "" {
 			return true
 		}
 	}
 	return false
-}
-
-// totals 使用命名返回值累计成功数量和节省字节数。
-// 裸 return 会返回当前的 finished、saved；这里末尾显式写出名称，更易读。
-func (a *imageApp) totals() (finished int, saved int64) {
-	for _, item := range a.items {
-		if item.Result != nil && item.Result.Error == "" {
-			finished++
-			saved += max(int64(0), item.Size-item.Result.OutputSize)
-		}
-	}
-	return finished, saved
 }
 
 // formatSize 把字节数格式化为易读文本，例如 1536 -> "1.5 KB"。

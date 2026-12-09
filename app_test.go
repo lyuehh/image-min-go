@@ -11,6 +11,7 @@ import (
 func TestNativeViewEmptyState(t *testing.T) {
 	a := newImageApp()
 	tester := ui.NewTester(a.view, 780, 640)
+	t.Cleanup(tester.Close)
 
 	// 表驱动思路：把多个期望文本放进切片，用同一段断言逐个验证。
 	for _, text := range []string{"Image Min", "把图片拖到这里", "选择图片…", "还没有图片", "添加图片后将在这里显示", "开始压缩"} {
@@ -28,6 +29,7 @@ func TestNativeViewEmptyState(t *testing.T) {
 func TestNativeViewEnglishLocale(t *testing.T) {
 	a := newImageApp()
 	tester := ui.NewTester(a.view, 780, 640)
+	t.Cleanup(tester.Close)
 	tester.SetLocale(langEnglish)
 	for _, text := range []string{"Drop images here", "Choose images\u2026", "No images yet", "Compress", "Settings"} {
 		if !tester.HasText(text) {
@@ -40,10 +42,11 @@ func TestNativeViewEnglishLocale(t *testing.T) {
 func TestSettingsDialogShowsControls(t *testing.T) {
 	a := newImageApp()
 	tester := ui.NewTester(a.view, 780, 640)
+	t.Cleanup(tester.Close)
 	if err := tester.Click("设置"); err != nil {
 		t.Fatal(err)
 	}
-	if !a.settingsOpen {
+	if !a.settingsOpen.Get() {
 		t.Fatal("settings dialog did not open")
 	}
 	tester.Frame()
@@ -63,6 +66,7 @@ func TestSettingsDialogConvertToggleRevealsTarget(t *testing.T) {
 	a := newImageApp()
 	a.settings.ConvertFormat = true
 	tester := ui.NewTester(a.view, 780, 640)
+	t.Cleanup(tester.Close)
 	if err := tester.Click("设置"); err != nil {
 		t.Fatal(err)
 	}
@@ -80,6 +84,7 @@ func TestNativeViewRemovesAndClearsItems(t *testing.T) {
 		{Path: "/pictures/two.jpg", Name: "two.jpg", Size: 4096},
 	})
 	tester := ui.NewTester(a.view, 780, 640)
+	t.Cleanup(tester.Close)
 
 	if !tester.HasText("2 张图片") || !tester.HasText("one.png") || !tester.HasText("two.jpg") {
 		t.Fatalf("items are not shown: %q", tester.Texts())
@@ -88,25 +93,50 @@ func TestNativeViewRemovesAndClearsItems(t *testing.T) {
 	if err := tester.Click("移除"); err != nil {
 		t.Fatal(err)
 	}
-	if len(a.items) != 1 {
-		t.Fatalf("remove left %d items, want 1", len(a.items))
+	if len(a.items.Get()) != 1 {
+		t.Fatalf("remove left %d items, want 1", len(a.items.Get()))
 	}
 	if err := tester.Click("清空"); err != nil {
 		t.Fatal(err)
 	}
-	if len(a.items) != 0 || !tester.HasText("还没有图片") {
-		t.Fatalf("clear left items or missed empty state: %#v, %q", a.items, tester.Texts())
+	if len(a.items.Get()) != 0 || !tester.HasText("还没有图片") {
+		t.Fatalf("clear left items or missed empty state: %#v, %q", a.items.Get(), tester.Texts())
+	}
+}
+
+// TestNativeViewFileRowLayout 检查元素的实际位置，防止列表内容再次竖排。
+func TestNativeViewFileRowLayout(t *testing.T) {
+	a := newImageApp()
+	a.merge([]ImageInfo{{Path: "/pictures/photo.jpg", Name: "photo.jpg", Size: 2048}})
+	tester := ui.NewTester(a.view, 600, 460)
+	t.Cleanup(tester.Close)
+	tester.SetLocale(langEnglish)
+
+	// 文件名和目录上下排列，其余内容从左到右排在同一行。
+	var previous ui.Rect
+	for i, label := range []string{"/pictures", "2 KB", "Waiting", "Remove"} {
+		box, ok := tester.Find(label)
+		if !ok {
+			t.Fatalf("file row element %q missing: %q", label, tester.Texts())
+		}
+		if i > 0 && (box.X < previous.X+previous.W || box.Y >= previous.Y+previous.H || previous.Y >= box.Y+box.H) {
+			t.Fatalf("%q is not to the right of the previous element on the same row: %v vs %v", label, box, previous)
+		}
+		previous = box
 	}
 }
 
 // TestNativeViewShowsCompressionSummary 验证业务结果正确映射为界面文字。
 func TestNativeViewShowsCompressionSummary(t *testing.T) {
 	a := newImageApp()
-	a.items = []imageItem{{
-		ImageInfo: ImageInfo{Path: "/pictures/photo.jpg", Name: "photo.jpg", Size: 10 * 1024},
-		Result:    &CompressionResult{OutputPath: "/pictures/photo-min.jpg", OutputSize: 6 * 1024},
-	}}
+	a.merge([]ImageInfo{{Path: "/pictures/photo.jpg", Name: "photo.jpg", Size: 10 * 1024}})
+
 	tester := ui.NewTester(a.view, 780, 640)
+	t.Cleanup(tester.Close)
+
+	item := a.items.Get()[0]
+	item.status.Set(imageStatus{result: &CompressionResult{OutputPath: "/pictures/photo-min.jpg", OutputSize: 6 * 1024}})
+	tester.Frame()
 
 	if !tester.HasText("−4 KB · 40%") {
 		t.Errorf("saving is not shown: %q", tester.Texts())
@@ -122,8 +152,8 @@ func TestMergeDeduplicatesAndFormatSize(t *testing.T) {
 	item := ImageInfo{Path: "/pictures/a.png", Name: "a.png", Size: 1536}
 	a.merge([]ImageInfo{item, item})
 	a.merge([]ImageInfo{item})
-	if len(a.items) != 1 {
-		t.Fatalf("merge produced %d items, want 1", len(a.items))
+	if len(a.items.Get()) != 1 {
+		t.Fatalf("merge produced %d items, want 1", len(a.items.Get()))
 	}
 	if got := formatSize(1536); got != "1.5 KB" {
 		t.Fatalf("formatSize(1536) = %q", got)
@@ -136,6 +166,7 @@ func TestMergeDeduplicatesAndFormatSize(t *testing.T) {
 func TestSettingsDialogEnglishLocale(t *testing.T) {
 	a := newImageApp()
 	tester := ui.NewTester(a.view, 780, 640)
+	t.Cleanup(tester.Close)
 	tester.SetLocale(langEnglish)
 	if err := tester.Click("Settings"); err != nil {
 		t.Fatal(err)
